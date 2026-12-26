@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Turklokke – To klokker</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      gap: 10px;
+    }
+
+    .edge-glow {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 50;
+      transition: box-shadow 0.2s;
+    }
+    body.glow-active .edge-glow { box-shadow: inset 0 0 0 7px rgba(56,189,248,0.45); }
+    body.glow-warn .edge-glow { box-shadow: inset 0 0 0 11px rgba(245,158,11,0.75); }
+    body.glow-paused .edge-glow { box-shadow: inset 0 0 0 9px rgba(168,85,247,0.65); }
+    body.glow-danger .edge-glow { box-shadow: inset 0 0 0 15px rgba(239,68,68,0.92); }
+
+    .hidden { display: none !important; }
+
+    .table-stage {
+      width: min(100%, 410px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      z-index: 2;
+    }
+
+    .clock-dial {
+      position: relative;
+      width: min(56vw, 216px);
+      aspect-ratio: 1 / 1;
+      border-radius: 50%;
+      background: #1e293b;
+      border: 2px solid rgba(255,255,255,0.12);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 12px 28px rgba(0,0,0,0.4);
+      transition: transform 0.08s ease, border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .clock-dial:active { transform: scale(0.97); }
+    .clock-dial.top { transform: rotate(180deg); }
+    .clock-dial.top:active { transform: rotate(180deg) scale(0.97); }
+    .clock-dial.active { border-color: #38bdf8; box-shadow: 0 0 22px rgba(56,189,248,0.22); }
+    .clock-dial.warn { border-color: #f59e0b; box-shadow: 0 0 22px rgba(245,158,11,0.28); }
+    .clock-dial.paused { border-color: #a855f7; }
+    .clock-dial.done { border-color: #ef4444; box-shadow: 0 0 26px rgba(239,68,68,0.35); }
+
+    .clock-dial svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+      pointer-events: none;
+    }
+
+    .banner {
+      position: relative;
+      z-index: 1;
+      font-size: 0.86rem;
+      font-weight: 800;
+      color: #38bdf8;
+      text-align: center;
+      max-width: 86%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .countdown {
+      position: relative;
+      z-index: 1;
+      font-size: clamp(1.7rem, 7.2vw, 2.4rem);
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.05;
+      text-align: center;
+    }
+
+    .countdown.done { font-size: clamp(1.06rem, 4.3vw, 1.35rem); color: #ef4444; }
+    .countdown.paused { color: #a855f7; }
+
+    .sub {
+      position: relative;
+      z-index: 1;
+      font-size: 0.72rem;
+      color: #94a3b8;
+      margin-top: 3px;
+      text-align: center;
+    }
+
+    .center-hub {
+      width: 100%;
+      background: #1e293b;
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 16px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.35);
+    }
+
+    .hub-side {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .hub-side.top { transform: rotate(180deg); }
+
+    .roster {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .chip {
+      background: #0f172a;
+      color: #94a3b8;
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .chip.active { color: #fff; border-color: #38bdf8; background: #24364d; }
+
+    .hub-controls {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .hub-btn {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 10px;
+      padding: 8px 6px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .hub-btn.paused-btn { border-color: #a855f7; color: #e9d5ff; }
+    .hub-btn.muted-btn { color: #94a3b8; }
+
+    .card {
+      width: min(100%, 390px);
+      background: #1e293b;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+      z-index: 2;
+    }
+    h1, h2 { margin: 0; font-size: 1.15rem; text-align: center; }
+    .hint { margin: -4px 0 0; font-size: 0.8rem; color: #94a3b8; text-align: center; }
+    label { font-size: 0.85rem; color: #94a3b8; font-weight: 600; }
+    input {
+      width: 100%;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 10px;
+      padding: 10px;
+      font-size: 0.95rem;
+    }
+
+    .names-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      position: relative;
+    }
+
+    .name-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #0f172a;
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 12px;
+      padding: 6px 8px;
+      transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .name-row.dragging {
+      position: relative;
+      z-index: 20;
+      border-color: #38bdf8;
+      box-shadow: 0 12px 24px rgba(0,0,0,0.5);
+      background: #17253b;
+      transition: none;
+    }
+
+    .drag-handle {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      color: #94a3b8;
+      font-weight: 800;
+      font-size: 0.85rem;
+      padding: 6px 4px;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      flex-shrink: 0;
+    }
+
+    .drag-handle:active { cursor: grabbing; color: #38bdf8; }
+
+    .seat-num {
+      min-width: 18px;
+      text-align: center;
+      color: #38bdf8;
+      font-size: 0.8rem;
+    }
+
+    .name-row input {
+      border: none;
+      background: transparent;
+      padding: 6px 8px;
+    }
+
+    .btn-primary {
+      background: #38bdf8;
+      color: #061322;
+      border: none;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-sec {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .row { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="edge-glow"></div>
+
+  <div class="card" id="step1">
+    <h1>Nytt spill</h1>
+    <label for="countIn">Antall spillere (1–8)</label>
+    <input id="countIn" type="number" min="1" max="8" value="4">
+    <label for="secIn">Sekunder per runde (nedtelling)</label>
+    <input id="secIn" type="number" min="5" max="600" value="60">
+    <button class="btn-primary" id="toNames" type="button">Neste: Skriv navn</button>
+  </div>
+
+  <div class="card hidden" id="step2">
+    <h2>Skriv inn navn</h2>
+    <p class="hint">Dra i ⋮⋮ for å endre rekkefølge rundt bordet</p>
+    <div id="namesBox" class="names-list"></div>
+    <div class="row">
+      <button class="btn-sec" id="backBtn" type="button">Tilbake</button>
+      <button class="btn-primary" id="startBtn" type="button" style="flex:1;">Start klokke</button>
+    </div>
+  </div>
+
+  <div id="step3" class="table-stage hidden">
+    <div class="clock-dial top" id="topDial" role="button" tabindex="0" aria-label="Øverste klokke">
+      <svg viewBox="0 0 240 240">
+        <circle cx="120" cy="120" r="106" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="11"></circle>
+        <circle id="topRing" cx="120" cy="120" r="106" fill="none" stroke="#38bdf8" stroke-width="11" stroke-linecap="round"></circle>
+      </svg>
+      <div class="banner" id="topBanner"></div>
+      <div class="countdown" id="topTime">60.00</div>
+      <div class="sub" id="topSub">Trykk på klokka</div>
+    </div>
+
+    <div class="center-hub">
+      <div class="hub-side top">
+        <div class="hub-controls">
+          <button class="hub-btn pause-btn" type="button">Pause</button>
+          <button class="hub-btn sound-btn" type="button">Lyd: På</button>
+          <button class="hub-btn reset-btn" type="button">Nullstill</button>
+          <button class="hub-btn edit-btn" type="button">Endre</button>
+        </div>
+        <div class="roster" id="rosterTop"></div>
+      </div>
+
+      <div class="hub-side">
+        <div class="hub-controls">
+          <button class="hub-btn pause-btn" type="button">Pause</button>
+          <button class="hub-btn sound-btn" type="button">Lyd: På</button>
+          <button class="hub-btn reset-btn" type="button">Nullstill</button>
+          <button class="hub-btn edit-btn" type="button">Endre</button>
+        </div>
+        <div class="roster" id="rosterBottom"></div>
+      </div>
+    </div>
+
+    <div class="clock-dial bottom" id="bottomDial" role="button" tabindex="0" aria-label="Nederste klokke">
+      <svg viewBox="0 0 240 240">
+        <circle cx="120" cy="120" r="106" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="11"></circle>
+        <circle id="bottomRing" cx="120" cy="120" r="106" fill="none" stroke="#38bdf8" stroke-width="11" stroke-linecap="round"></circle>
+      </svg>
+      <div class="banner" id="bottomBanner"></div>
+      <div class="countdown" id="bottomTime">60.00</div>
+      <div class="sub" id="bottomSub">Trykk på klokka</div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var CIRC = 2 * Math.PI * 106;
+      var topRing = document.getElementById('topRing');
+      var bottomRing = document.getElementById('bottomRing');
+      topRing.style.strokeDasharray = CIRC + ' ' + CIRC;
+      bottomRing.style.strokeDasharray = CIRC + ' ' + CIRC;
+      topRing.style.strokeDashoffset = 0;
+      bottomRing.style.strokeDashoffset = 0;
+
+      var step1 = document.getElementById('step1');
+      var step2 = document.getElementById('step2');
+      var step3 = document.getElementById('step3');
+      var namesBox = document.getElementById('namesBox');
+      var rosterTop = document.getElementById('rosterTop');
+      var rosterBottom = document.getElementById('rosterBottom');
+
+      var topDial = document.getElementById('topDial');
+      var bottomDial = document.getElementById('bottomDial');
+      var topBanner = document.getElementById('topBanner');
+      var bottomBanner = document.getElementById('bottomBanner');
+      var topTime = document.getElementById('topTime');
+      var bottomTime = document.getElementById('bottomTime');
+      var topSub = document.getElementById('topSub');
+      var bottomSub = document.getElementById('bottomSub');
+
+      var pauseBtns = document.querySelectorAll('.pause-btn');
+      var soundBtns = document.querySelectorAll('.sound-btn');
+      var resetBtns = document.querySelectorAll('.reset-btn');
+      var editBtns = document.querySelectorAll('.edit-btn');
+
+      var players = [];
+      var idx = 0;
+      var limitMs = 60000;
+      var remainingMs = 60000;
+      var endMs = 0;
+      var state = 'idle';
+      var timerId = null;
+      var soundOn = true;
+      var ctx = null;
+      var warned15 = false;
+      var warnedSecs = {};
+      var lastTap = 0;
+
+      function syncControlButtons() {
+        for (var i = 0; i < pauseBtns.length; i++) {
+          pauseBtns[i].textContent = state === 'paused' ? 'Fortsett' : 'Pause';
+          pauseBtns[i].className = 'hub-btn pause-btn' + (state === 'paused' ? ' paused-btn' : '');
+        }
+        for (var j = 0; j < soundBtns.length; j++) {
+          soundBtns[j].textContent = 'Lyd: ' + (soundOn ? 'På' : 'Av');
+          soundBtns[j].className = 'hub-btn sound-btn' + (soundOn ? '' : ' muted-btn');
+        }
+      }
+
+      function beep(freq, dur, vol, delay) {
+        if (!soundOn) return;
+        try {
+          if (!ctx) {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) ctx = new AC();
+          }
+          if (!ctx) return;
+          if (ctx.state === 'suspended') ctx.resume();
+          var o = ctx.createOscillator();
+          var g = ctx.createGain();
+          o.frequency.value = freq;
+          g.gain.value = vol || 0.15;
+          o.connect(g);
+          g.connect(ctx.destination);
+          var t = ctx.currentTime + (delay || 0);
+          o.start(t);
+          o.stop(t + dur);
+        } catch (e) {}
+      }
+
+      function setGlow(cls) { document.body.className = cls || ''; }
+
+      function fmt(ms) {
+        var c = Math.max(0, ms);
+        var s = Math.floor(c / 1000);
+        var h = Math.floor((c % 1000) / 10);
+        return (s < 10 ? '0' : '') + s + '.' + (h < 10 ? '0' : '') + h;
+      }
+
+      function updateRings(ms) {
+        var ratio = Math.max(0, Math.min(ms / limitMs, 1));
+        var offset = CIRC * (1 - ratio);
+        var color = '#38bdf8';
+        if (state === 'paused') color = '#a855f7';
+        else if (ratio <= 0) color = '#ef4444';
+        else if (ms <= Math.min(15000, limitMs * 0.25)) color = '#f59e0b';
+
+        topRing.style.strokeDashoffset = offset;
+        bottomRing.style.strokeDashoffset = offset;
+        topRing.style.stroke = color;
+        bottomRing.style.stroke = color;
+      }
+
+      function buildRosterChips(targetEl) {
+        targetEl.innerHTML = '';
+        for (var i = 0; i < players.length; i++) {
+          (function (pi) {
+            var chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'chip' + (pi === idx ? ' active' : '');
+            chip.textContent = players[pi];
+            chip.addEventListener('click', function () {
+              idx = pi;
+              stopLoop();
+              state = 'idle';
+              remainingMs = limitMs;
+              syncControlButtons();
+              setGlow('');
+              renderRosters();
+              updateClocks(fmt(limitMs), 'Trykk på klokka');
+              updateRings(limitMs);
+            });
+            targetEl.appendChild(chip);
+          })(i);
+        }
+      }
+
+      function renderRosters() {
+        buildRosterChips(rosterTop);
+        buildRosterChips(rosterBottom);
+      }
+
+      function updateClocks(displayText, subText) {
+        var current = players[idx] || '';
+        var next = players.length > 1 ? players[(idx + 1) % players.length] : current;
+        var bannerText = current;
+
+        topBanner.textContent = bannerText;
+        bottomBanner.textContent = bannerText;
+
+        topTime.textContent = displayText;
+        bottomTime.textContent = displayText;
+
+        var isDone = state === 'finished';
+        var isPaused = state === 'paused';
+
+        topTime.className = 'countdown' + (isDone ? ' done' : (isPaused ? ' paused' : ''));
+        bottomTime.className = 'countdown' + (isDone ? ' done' : (isPaused ? ' paused' : ''));
+
+        var isWarn = state === 'running' && remainingMs <= Math.min(15000, limitMs * 0.25);
+        var dialState = isDone ? 'done' : (isPaused ? 'paused' : (isWarn ? 'warn' : (state === 'running' ? 'active' : '')));
+
+        topDial.className = 'clock-dial top ' + dialState;
+        bottomDial.className = 'clock-dial bottom ' + dialState;
+
+        var label = subText;
+        if (state === 'running' && players.length > 1) label = 'Neste: ' + next;
+        if (state === 'finished') label = 'Trykk for ' + current;
+
+        topSub.textContent = label;
+        bottomSub.textContent = label;
+      }
+
+      function stopLoop() {
+        if (timerId) clearInterval(timerId);
+        timerId = null;
+      }
+
+      function runTick() {
+        stopLoop();
+        timerId = setInterval(function () {
+          remainingMs = Math.max(0, endMs - Date.now());
+          var secCeil = Math.ceil(remainingMs / 1000);
+
+          if (!warned15 && remainingMs <= 15000 && limitMs > 20000) {
+            warned15 = true;
+            beep(740, 0.12, 0.16);
+            setGlow('glow-warn');
+          }
+          if (secCeil <= 3 && secCeil >= 1 && !warnedSecs[secCeil]) {
+            warnedSecs[secCeil] = true;
+            beep(secCeil === 1 ? 1040 : 920, 0.11, 0.18);
+            setGlow('glow-warn');
+          }
+
+          if (remainingMs <= 0) {
+            stopLoop();
+            state = 'finished';
+            setGlow('glow-danger');
+            if (players.length > 1) idx = (idx + 1) % players.length;
+            updateClocks('Runde ferdig', 'Trykk for ' + players[idx]);
+            updateRings(0);
+            beep(880, 0.16, 0.2, 0);
+            beep(880, 0.16, 0.2, 0.22);
+            beep(1174, 0.3, 0.2, 0.44);
+            renderRosters();
+            return;
+          }
+
+          if (remainingMs <= Math.min(15000, limitMs * 0.25)) setGlow('glow-warn');
+          updateClocks(fmt(remainingMs), players.length > 1 ? 'Neste: ' + players[(idx + 1) % players.length] : '');
+          updateRings(remainingMs);
+        }, 40);
+      }
+
+      function startCountdown() {
+        stopLoop();
+        warned15 = false;
+        warnedSecs = {};
+        remainingMs = limitMs;
+        endMs = Date.now() + limitMs;
+        state = 'running';
+        syncControlButtons();
+        setGlow('glow-active');
+        renderRosters();
+        updateClocks(fmt(remainingMs), players.length > 1 ? 'Neste: ' + players[(idx + 1) % players.length] : '');
+        updateRings(remainingMs);
+        beep(660, 0.08, 0.14);
+        runTick();
+      }
+
+      function resumeFromPause() {
+        endMs = Date.now() + remainingMs;
+        state = 'running';
+        syncControlButtons();
+        setGlow(remainingMs <= Math.min(15000, limitMs * 0.25) ? 'glow-warn' : 'glow-active');
+        updateClocks(fmt(remainingMs), players.length > 1 ? 'Neste: ' + players[(idx + 1) % players.length] : '');
+        updateRings(remainingMs);
+        beep(660, 0.08, 0.14);
+        runTick();
+      }
+
+      function handleDialTap() {
+        var now = Date.now();
+        if (now - lastTap < 300) return;
+        lastTap = now;
+
+        if (state === 'paused') {
+          resumeFromPause();
+          return;
+        }
+        if (state === 'running' && players.length > 1) {
+          idx = (idx + 1) % players.length;
+        }
+        startCountdown();
+      }
+
+      function refreshRowNumbers() {
+        var rows = namesBox.querySelectorAll('.name-row');
+        for (var i = 0; i < rows.length; i++) {
+          var numEl = rows[i].querySelector('.seat-num');
+          if (numEl) numEl.textContent = (i + 1) + '.';
+        }
+      }
+
+      function attachDragReorder(row, handle) {
+        var active = false;
+        var startY = 0;
+        var rowHeight = 0;
+
+        function getClientY(e) {
+          if (e.touches && e.touches.length) return e.touches[0].clientY;
+          if (e.changedTouches && e.changedTouches.length) return e.changedTouches[0].clientY;
+          return e.clientY;
+        }
+
+        function onMove(e) {
+          if (!active) return;
+          if (e.cancelable) e.preventDefault();
+          var y = getClientY(e);
+          var dy = y - startY;
+          row.style.transform = 'translateY(' + dy + 'px)';
+
+          var rows = Array.prototype.slice.call(namesBox.querySelectorAll('.name-row'));
+          var myIndex = rows.indexOf(row);
+
+          if (dy > rowHeight * 0.55 && myIndex < rows.length - 1) {
+            namesBox.insertBefore(rows[myIndex + 1], row);
+            startY += rowHeight;
+            row.style.transform = 'translateY(' + (y - startY) + 'px)';
+            refreshRowNumbers();
+          } else if (dy < -rowHeight * 0.55 && myIndex > 0) {
+            namesBox.insertBefore(row, rows[myIndex - 1]);
+            startY -= rowHeight;
+            row.style.transform = 'translateY(' + (y - startY) + 'px)';
+            refreshRowNumbers();
+          }
+        }
+
+        function onEnd() {
+          if (!active) return;
+          active = false;
+          row.classList.remove('dragging');
+          row.style.transform = '';
+          refreshRowNumbers();
+          document.removeEventListener('touchmove', onMove);
+          document.removeEventListener('touchend', onEnd);
+          document.removeEventListener('mousemove', onMove);
+          document.removeEventListener('mouseup', onEnd);
+        }
+
+        function onStart(e) {
+          active = true;
+          startY = getClientY(e);
+          rowHeight = row.getBoundingClientRect().height + 8;
+          row.classList.add('dragging');
+          document.addEventListener('touchmove', onMove, { passive: false });
+          document.addEventListener('touchend', onEnd);
+          document.addEventListener('mousemove', onMove);
+          document.addEventListener('mouseup', onEnd);
+        }
+
+        handle.addEventListener('touchstart', onStart, { passive: true });
+        handle.addEventListener('mousedown', onStart);
+      }
+
+      document.getElementById('toNames').addEventListener('click', function () {
+        var rawCount = parseInt(document.getElementById('countIn').value, 10);
+        var rawSec = parseInt(document.getElementById('secIn').value, 10);
+        var n = isNaN(rawCount) ? 4 : Math.min(8, Math.max(1, rawCount));
+        var s = isNaN(rawSec) ? 60 : Math.min(600, Math.max(5, rawSec));
+        limitMs = s * 1000;
+        remainingMs = limitMs;
+
+        var defaults = ['Emil', 'Malin', 'Roger', 'Anette'];
+        namesBox.innerHTML = '';
+
+        for (var i = 0; i < n; i++) {
+          var row = document.createElement('div');
+          row.className = 'name-row';
+
+          var handle = document.createElement('div');
+          handle.className = 'drag-handle';
+          handle.setAttribute('aria-label', 'Dra for å flytte');
+          handle.innerHTML = '<span>⋮⋮</span><span class="seat-num">' + (i + 1) + '.</span>';
+
+          var inp = document.createElement('input');
+          inp.type = 'text';
+          inp.placeholder = 'Navn ' + (i + 1);
+          inp.value = players[i] || defaults[i] || '';
+
+          row.appendChild(handle);
+          row.appendChild(inp);
+          namesBox.appendChild(row);
+          attachDragReorder(row, handle);
+        }
+
+        step1.classList.add('hidden');
+        step2.classList.remove('hidden');
+      });
+
+      document.getElementById('backBtn').addEventListener('click', function () {
+        step2.classList.add('hidden');
+        step1.classList.remove('hidden');
+      });
+
+      document.getElementById('startBtn').addEventListener('click', function () {
+        var inps = namesBox.querySelectorAll('.name-row input');
+        players = [];
+        for (var i = 0; i < inps.length; i++) {
+          var val = inps[i].value.replace(/^\s+|\s+$/g, '');
+          players.push(val || ('Plass ' + (i + 1)));
+        }
+        if (players.length === 0) players = ['Emil'];
+        idx = 0;
+        state = 'idle';
+        remainingMs = limitMs;
+        step2.classList.add('hidden');
+        step3.classList.remove('hidden');
+        syncControlButtons();
+        setGlow('');
+        renderRosters();
+        updateClocks(fmt(limitMs), 'Trykk på klokka');
+        updateRings(limitMs);
+      });
+
+      topDial.addEventListener('click', handleDialTap);
+      bottomDial.addEventListener('click', handleDialTap);
+
+      for (var p = 0; p < pauseBtns.length; p++) {
+        pauseBtns[p].addEventListener('click', function () {
+          if (state === 'running') {
+            stopLoop();
+            remainingMs = Math.max(0, endMs - Date.now());
+            state = 'paused';
+            syncControlButtons();
+            setGlow('glow-paused');
+            updateClocks(fmt(remainingMs), 'Pause');
+            updateRings(remainingMs);
+          } else if (state === 'paused') {
+            resumeFromPause();
+          }
+        });
+      }
+
+      for (var r = 0; r < resetBtns.length; r++) {
+        resetBtns[r].addEventListener('click', function () {
+          stopLoop();
+          state = 'idle';
+          remainingMs = limitMs;
+          warned15 = false;
+          warnedSecs = {};
+          syncControlButtons();
+          setGlow('');
+          renderRosters();
+          updateClocks(fmt(limitMs), 'Trykk på klokka');
+          updateRings(limitMs);
+        });
+      }
+
+      for (var s = 0; s < soundBtns.length; s++) {
+        soundBtns[s].addEventListener('click', function () {
+          soundOn = !soundOn;
+          syncControlButtons();
+        });
+      }
+
+      for (var e = 0; e < editBtns.length; e++) {
+        editBtns[e].addEventListener('click', function () {
+          stopLoop();
+          state = 'idle';
+          setGlow('');
+          step3.classList.add('hidden');
+          step1.classList.remove('hidden');
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
